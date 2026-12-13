@@ -1,0 +1,30 @@
+name: Test published Wardwave stack
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/installer-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: shashachkaaa/Wardwave
+          ref: 345713fc24035df20d43201a6c8722ae0c26069d
+          persist-credentials: false
+      - name: Install published images with disposable local data
+        run: |
+          sudo bash install.sh panel --external-proxy --domain panel.example.org --sub sub.example.org
+          sudo bash install.sh panel
+      - name: Report container failures
+        if: failure()
+        run: |
+          docker ps -a
+          for name in remnawave remnawave-subscription-page; do
+            docker inspect -f '{{json .State.Health}}' "$name" || continue
+            docker logs --tail 60 "$name" 2>&1 | sed -E 's/[A-Za-z0-9_-]{32,}/[redacted]/g'
+          done
