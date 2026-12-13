@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 
 import {
     Body,
+    Get,
     Controller,
     HttpStatus,
     Query,
@@ -20,6 +21,7 @@ import { JwtDefaultGuard } from '@common/guards/jwt-guards/def-jwt-guard';
 import { RolesGuard } from '@common/guards/roles';
 import { ScopesGuard } from '@common/guards/scopes';
 import { errorHandler } from '@common/helpers/error-handler.helper';
+import { deckOverview } from '@common/utils/remnadeck';
 import { CONTROLLERS_INFO, SYSTEM_CONTROLLER } from '@libs/contracts/api';
 import {
     GenerateX25519Command,
@@ -65,6 +67,12 @@ import { SystemService } from './system.service';
 @UseFilters(HttpExceptionFilter)
 @Controller(SYSTEM_CONTROLLER)
 export class SystemController {
+    @Get('warddeck')
+    @Roles(ROLE.ADMIN)
+    async warddeck() {
+        return { response: await deckOverview() };
+    }
+
     constructor(
         private readonly systemService: SystemService,
         private readonly routeCounterService: RouteCounterService,

@@ -1,0 +1,19 @@
+services:
+  warddeck:
+    build: ./source
+    restart: unless-stopped
+    command: ["uvicorn", "wardwave:app", "--host", "0.0.0.0", "--port", "8090", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-access-log"]
+    environment:
+      WARDDECK_KEY: ${WARDDECK_KEY:?Run prepare.sh first}
+      ENV_FILE: /config/.env
+    volumes:
+      - ./wardwave.py:/srv/wardwave.py:ro
+      - ./config:/config
+      - ./data:/data
+    ports:
+      - "127.0.0.1:8090:8090"
+    networks: [panel]
+networks:
+  panel:
+    external: true
+    name: remnawave-network
