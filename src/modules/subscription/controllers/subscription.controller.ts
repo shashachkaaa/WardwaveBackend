@@ -1,6 +1,6 @@
-import { Response } from 'express';
+import { Request, Response } from 'express';
 
-import { Controller, Get, HttpStatus, Param, Res, UseFilters } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Param, Req, Res, UseFilters } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
 import { Endpoint } from '@common/decorators/base-endpoint';
@@ -8,6 +8,7 @@ import { GetSrrContext } from '@common/decorators/get-srr-context';
 import { HttpExceptionFilter } from '@common/exception/http-exception.filter';
 import { PublicHttpExceptionFilter } from '@common/exception/public-http-exception.filter';
 import { errorHandler } from '@common/helpers/error-handler.helper';
+import { extractHwidHeaders } from '@common/utils/extract-hwid-headers';
 import {
     CONTROLLERS_INFO,
     SUBSCRIPTION_CONTROLLER,
@@ -68,14 +69,18 @@ export class SubscriptionController {
     })
     async getSubscriptionInfoByShortUuid(
         @Param() param: GetSubscriptionInfoParamDto,
+        @Req() req: Request & { clientIp: string },
     ): Promise<GetSubscriptionInfoResponseDto> {
-        const result = await this.subscriptionService.getSubscriptionInfo({
-            searchBy: {
-                uniqueField: param.shortUuid,
-                uniqueFieldKey: 'shortUuid',
+        const result = await this.subscriptionService.getSubscriptionInfo(
+            {
+                searchBy: {
+                    uniqueField: param.shortUuid,
+                    uniqueFieldKey: 'shortUuid',
+                },
+                authenticated: false,
             },
-            authenticated: false,
-        });
+            { ip: req.clientIp, hwid: extractHwidHeaders(req)?.hwid },
+        );
 
         const data = errorHandler(result);
         return {

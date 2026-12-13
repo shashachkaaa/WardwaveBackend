@@ -665,3 +665,28 @@ model TorrentBlockerReports {
 
   @@map("torrent_blocker_reports")
 }
+
+model TrafficRule {
+  id Int @id @default(autoincrement())
+  kind String
+  config String
+  enabled Boolean @default(false)
+  createdAt DateTime @default(now())
+  @@index([kind, enabled])
+  @@map("ward_traffic_rules")
+}
+
+model TrafficMove {
+  ruleId Int
+  userId BigInt
+  added Boolean
+  @@id([ruleId, userId])
+  @@map("ward_traffic_moves")
+}
+
+model TrafficEvent {
+  id Int @id @default(autoincrement())
+  message String
+  createdAt DateTime @default(now())
+  @@map("ward_traffic_events")
+}

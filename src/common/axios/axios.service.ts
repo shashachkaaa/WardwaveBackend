@@ -324,6 +324,20 @@ export class AxiosService {
         });
     }
 
+    public applyTrafficLimits(
+        opts: INodeConnectionOpts,
+        data: { id: string; down: number; up: number }[],
+    ) {
+        return this.request<{ response: { filters: number } }>({
+            label: 'Traffic limits',
+            path: '/node/stats/traffic-limits',
+            opts,
+            data,
+            timeout: 30000,
+            logAxiosError: false,
+        });
+    }
+
     public async getUsersIpsList(
         opts: INodeConnectionOpts,
     ): Promise<TResult<GetUsersIpListCommand.Response['response']>> {

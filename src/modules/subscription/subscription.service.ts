@@ -7,6 +7,7 @@ import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 
 import { TypedConfigService } from '@common/config/app-config';
+import { PrismaService } from '@common/database/prisma.service';
 import { fail, ok, TResult } from '@common/types';
 import { prettyBytesUtil } from '@common/utils/bytes/pretty-bytes.util';
 import { hasContent } from '@common/utils/convert-type';
@@ -41,6 +42,7 @@ import { GetUsersWithPaginationQuery } from '@modules/users/queries/get-users-wi
 import { UsersQueuesService } from '@queue/_users/users-queues.service';
 
 import { GetHostsForUserQuery } from '../hosts/queries/get-hosts-for-user';
+import { banned, subscriptionChanges } from '../traffic/subscription';
 import { GetSubscriptionsQueryDto } from './dto';
 import {
     ISubscriptionHeaders,
@@ -64,6 +66,7 @@ export class SubscriptionService {
     private readonly subPublicDomain: string;
 
     constructor(
+        private readonly trafficDb: PrismaService,
         private readonly queryBus: QueryBus,
         private readonly configService: TypedConfigService,
         private readonly commandBus: CommandBus,
@@ -86,6 +89,8 @@ export class SubscriptionService {
         try {
             const { userAgent, hwidHeaders } = srrContext;
 
+            if (await banned(this.trafficDb, srrContext.ip, hwidHeaders?.hwid))
+                return new SubscriptionNotFoundResponse();
             if (srrContext.matchedResponseType === 'BROWSER') {
                 const subscriptionInfo = await this.getSubscriptionInfo({
                     searchBy: {
@@ -277,6 +282,16 @@ export class SubscriptionService {
                 matchedResponseType: srrContext.matchedResponseType,
             });
 
+            const changes = await subscriptionChanges(this.trafficDb, user.response);
+            srrContext.excludeHostsByTags = new Set([
+                ...(srrContext.excludeHostsByTags ?? []),
+                ...changes.hide,
+            ]);
+            if (changes.message)
+                srrContext.headersToApply = {
+                    ...srrContext.headersToApply,
+                    announce: 'base64:' + Buffer.from(changes.message).toString('base64'),
+                };
             const subscription = await this.renderTemplatesService.generateSubscription({
                 srrContext,
                 user: user.response,
@@ -309,6 +324,8 @@ export class SubscriptionService {
         requestIp?: string,
     ): Promise<TResult<RawSubscriptionWithHostsResponse>> {
         try {
+            if (await banned(this.trafficDb, requestIp ?? '', hwidHeaders?.hwid))
+                return fail(ERRORS.USER_NOT_FOUND);
             const userResult = await this.queryBus.execute(
                 new GetUserByUniqueFieldQuery(
                     {
@@ -392,12 +409,16 @@ export class SubscriptionService {
                     return fail(ERRORS.GET_ALL_HOSTS_ERROR);
                 }
 
+                const changes = await subscriptionChanges(this.trafficDb, user);
+                if (changes.message)
+                    headers.announce = 'base64:' + Buffer.from(changes.message).toString('base64');
+                const visible = hosts.response.filter(
+                    (host) => !host.tags.some((tag) => changes.hide.has(tag)),
+                );
                 subscription = await this.renderTemplatesService.generateRawSubscription({
                     subscriptionSettings: patchedSettingEntity,
                     user,
-                    hosts: patchedSettingEntity.randomizeHosts
-                        ? _.shuffle(hosts.response)
-                        : hosts.response,
+                    hosts: patchedSettingEntity.randomizeHosts ? _.shuffle(visible) : visible,
                     hostsOverrides: patchedHostsOverrides,
                 });
             } else if (
@@ -448,8 +469,11 @@ export class SubscriptionService {
 
     public async getSubscriptionInfo(
         params: IGetSubscriptionInfo,
+        client?: { ip: string; hwid?: string },
     ): Promise<TResult<SubscriptionRawResponse>> {
         try {
+            if (client && (await banned(this.trafficDb, client.ip, client.hwid)))
+                return fail(ERRORS.USER_NOT_FOUND);
             const { searchBy, authenticated, userEntity: userEntityParam } = params;
 
             let userEntity: UserEntity | undefined = userEntityParam;
@@ -518,6 +542,9 @@ export class SubscriptionService {
                 formattedHosts = await this.resolveProxyConfigService.resolveProxyConfig({
                     subscriptionSettings: settings,
                     hosts: hostsResponse.isOk ? hostsResponse.response : [],
+                    excludeHostsByTags: authenticated
+                        ? undefined
+                        : (await subscriptionChanges(this.trafficDb, userEntity)).hide,
                     user: userEntity,
                     hostsOverrides,
                 });

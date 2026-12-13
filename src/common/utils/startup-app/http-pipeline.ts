@@ -14,7 +14,6 @@ import {
     toolsAuthMiddleware,
 } from '@common/middlewares';
 import { RequestAuthService } from '@common/request-auth/request-auth.service';
-import { deckOrigin } from '@common/utils/remnadeck';
 import {
     AUTH_CONTROLLER,
     BACKEND_TOOLS_ROOT,
@@ -29,12 +28,10 @@ const AUTH_BODY_LIMIT_BYTES = 64 * 1024;
 export function registerHttpPipeline(app: NestExpressApplication): void {
     const config = app.get(TypedConfigService);
 
-    const deck = deckOrigin();
     const helmetMiddleware = helmet({
         contentSecurityPolicy: {
             useDefaults: true,
             directives: {
-                ...(deck ? { 'frame-src': ["'self'", deck] } : {}),
                 'script-src': ["'self'", "'wasm-unsafe-eval'"],
                 'img-src': ["'self'", 'data:', 'https:'],
                 'connect-src': ["'self'", 'https://raw.githubusercontent.com', 'https://ungh.cc'],

@@ -2,7 +2,7 @@
 
 [Установка и миграция с Remnawave на русском](INSTALL.ru.md)
 
-[Квоты, шейпинг, баны и автоматизации RemnaDeck](./integrations/remnadeck/README.md)
+[Управление трафиком — квоты, скорость, баны и автоматизации](https://github.com/shashachkaaa/Wardwave/blob/main/docs/features/traffic.md)
 
 Backend for Wardwave Panel.
 
