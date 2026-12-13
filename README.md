@@ -1,5 +1,7 @@
 ## Wardwave Backend
 
+[Установка и миграция с Remnawave на русском](INSTALL.ru.md)
+
 Backend for Wardwave Panel.
 
 Based on [Remnawave](https://docs.rw/). Wardwave project: [documentation repository](https://github.com/shashachkaaa/Wardwave).
