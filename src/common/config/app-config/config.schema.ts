@@ -14,7 +14,7 @@ const booleanString = (def: 'true' | 'false' = 'false') =>
 
 export const configSchema = z
     .object({
-        __RW_METADATA_VERSION: z.string().default('1.1.1'),
+        __RW_METADATA_VERSION: z.string().default('0.1.0'),
         __RW_METADATA_GIT_BACKEND_COMMIT: z
             .string()
             .default('0f344f388807f5323b49024a563b3f8146d66857'),
