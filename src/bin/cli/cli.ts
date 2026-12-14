@@ -644,6 +644,10 @@ async function main() {
     }
     consola.success('✅ Redis connected!');
 
+    if (process.argv[2] === '--reset-admin') {
+        return resetSuperadmin();
+    }
+
     const action = await consola.prompt('Select an action', {
         type: 'select',
         required: true,
@@ -703,6 +707,11 @@ async function main() {
 
     switch (action) {
         case CLI_ACTIONS.RESET_SUPERADMIN:
+            // Let the host installer back up PostgreSQL and protect registration first.
+            if (process.argv[2] === '--managed') {
+                process.exitCode = 42;
+                return;
+            }
             await resetSuperadmin();
             break;
         case CLI_ACTIONS.RESET_CERTS:
@@ -735,11 +744,11 @@ async function main() {
     }
 }
 main()
-    .then(async () => {
+    .finally(async () => {
+        redis.disconnect();
         await prisma.$disconnect();
     })
-    .catch(async (e) => {
+    .catch((e) => {
         consola.error('❌ An error occurred:', e);
-        await prisma.$disconnect();
         process.exit(1);
     });
