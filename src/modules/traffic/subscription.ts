@@ -41,5 +41,5 @@ export async function subscriptionChanges(
         for (const tag of r.hide) hide.add(tag);
         if (r.message) messages.push(r.message);
     }
-    return { hide, message: messages.join(' · ').slice(0, 512) };
+    return { hide, message: messages.join(' · ') };
 }

@@ -93,10 +93,9 @@ export function since(days: number, now = new Date()) {
         Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), days ? now.getUTCDate() - days + 1 : 1),
     );
 }
-export function matches(
+export function appliesToUser(
     r: Policy,
     u: { username: string; tag: string | null; expireAt: Date },
-    bytes: bigint,
     now = new Date(),
 ) {
     return (
@@ -104,9 +103,16 @@ export function matches(
         (!r.username || r.username === u.username) &&
         (!r.tag || r.tag === u.tag) &&
         !r.exempt.includes(u.username) &&
-        (r.expires === null || u.expireAt.getTime() - now.getTime() <= r.expires * 86400000) &&
-        bytes >= BigInt(Math.ceil(r.gib * 1073741824))
+        (r.expires === null || u.expireAt.getTime() - now.getTime() <= r.expires * 86400000)
     );
+}
+export function matches(
+    r: Policy,
+    u: { username: string; tag: string | null; expireAt: Date },
+    bytes: bigint,
+    now = new Date(),
+) {
+    return appliesToUser(r, u, now) && bytes >= BigInt(Math.ceil(r.gib * 1073741824));
 }
 export function transition(
     squads: string[],

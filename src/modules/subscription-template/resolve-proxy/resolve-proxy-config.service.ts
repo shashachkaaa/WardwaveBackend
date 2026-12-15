@@ -1,3 +1,4 @@
+import type { QuotaTemplates } from '@modules/traffic/quota-templates';
 import { filter, shuffle } from 'lodash';
 import { customAlphabet } from 'nanoid';
 import {
@@ -56,6 +57,7 @@ export interface IResolveProxyConfigOptions {
     subscriptionSettings: SubscriptionSettingsEntity | null;
     hosts: HostWithRawInbound[];
     user: UserEntity;
+    quotas?: QuotaTemplates;
     hostsOverrides?: ExternalSquadEntity['hostOverrides'];
     fallbackOptions?: {
         showHwidMaxDeviceRemarks?: boolean;
@@ -115,8 +117,9 @@ export class ResolveProxyConfigService {
             options.hosts.length,
         );
         if (earlyRemarks !== null) {
+            await options.quotas?.prepare(earlyRemarks);
             return this.createFallbackHosts(
-                this.templateRemarks(earlyRemarks, user, subscriptionSettings),
+                this.templateRemarks(earlyRemarks, user, subscriptionSettings, options.quotas),
             );
         }
 
@@ -132,14 +135,26 @@ export class ResolveProxyConfigService {
         const knownRemarks = new Map<string, number>();
         const resolvedProxyConfigs: ResolvedProxyConfig[] = [];
 
+        await options.quotas?.prepare([
+            hostsOverrides?.serverDescription,
+            ...hosts.flatMap((host) => [host.remark, host.serverDescription]),
+        ]);
         const userValueMap = TemplateEngine.createUserValueMap(
             user,
             subscriptionSettings,
             this.subPublicDomain,
+            options.quotas,
         );
 
-        for (const inputHost of hosts) {
+        for (const host of hosts) {
+            const inputHost = { ...host };
             this.applyHostOverrides(inputHost, hostsOverrides);
+            if (inputHost.serverDescription?.includes('{{')) {
+                inputHost.serverDescription = TemplateEngine.replace(
+                    inputHost.serverDescription,
+                    userValueMap,
+                );
+            }
 
             const finalRemark = this.deduplicateRemark(
                 TemplateEngine.replace(inputHost.remark, userValueMap),
@@ -746,11 +761,13 @@ export class ResolveProxyConfigService {
         remarks: string[],
         user: UserEntity,
         settings: SubscriptionSettingsEntity,
+        quotas?: QuotaTemplates,
     ): string[] {
         const userValueMap = TemplateEngine.createUserValueMap(
             user,
             settings,
             this.subPublicDomain,
+            quotas,
         );
         return remarks.map((remark) => TemplateEngine.replace(remark, userValueMap));
     }

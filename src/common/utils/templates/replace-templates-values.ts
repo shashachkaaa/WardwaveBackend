@@ -1,3 +1,4 @@
+import type { QuotaTemplates } from '@modules/traffic/quota-templates';
 import dayjs from 'dayjs';
 
 import { TUsersStatus, USERS_STATUS_VALUES } from '@libs/contracts/constants';
@@ -23,6 +24,7 @@ export class TemplateEngine {
         user: UserEntity,
         subscriptionSettings: SubscriptionSettingsEntity,
         subPublicDomain: string,
+        quotas?: QuotaTemplates,
     ): TemplateResolvers {
         const trafficLeft = (): bigint =>
             user.trafficLimitBytes === 0n
@@ -36,6 +38,9 @@ export class TemplateEngine {
             date ? dayjs(date).format(args.format || DEFAULT_DATE_FORMAT) : '';
 
         return {
+            QUOTA_LEFT_GB: (args) => quotas?.value('left', args.id) ?? '-',
+            QUOTA_USED_GB: (args) => quotas?.value('used', args.id) ?? '-',
+            QUOTA_TOTAL_GB: (args) => quotas?.value('total', args.id) ?? '-',
             DAYS_LEFT: () => Math.max(0, dayjs(user.expireAt).diff(dayjs(), 'day')),
             TRAFFIC_USED: () => prettyBytesUtil(user.userTraffic.usedTrafficBytes, true, 3),
             TRAFFIC_LEFT: () => prettyBytesUtil(trafficLeft(), true, 3),
@@ -78,10 +83,11 @@ export class TemplateEngine {
         user: UserEntity,
         subscriptionSettings: SubscriptionSettingsEntity,
         subPublicDomain: string,
+        quotas?: QuotaTemplates,
     ): string {
         return this.replace(
             template,
-            this.createUserValueMap(user, subscriptionSettings, subPublicDomain),
+            this.createUserValueMap(user, subscriptionSettings, subPublicDomain, quotas),
         );
     }
 }

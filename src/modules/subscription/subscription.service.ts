@@ -42,6 +42,7 @@ import { GetUsersWithPaginationQuery } from '@modules/users/queries/get-users-wi
 import { UsersQueuesService } from '@queue/_users/users-queues.service';
 
 import { GetHostsForUserQuery } from '../hosts/queries/get-hosts-for-user';
+import { QuotaTemplates } from '../traffic/quota-templates';
 import { banned, subscriptionChanges } from '../traffic/subscription';
 import { GetSubscriptionsQueryDto } from './dto';
 import {
@@ -154,10 +155,16 @@ export class SubscriptionService {
             srrContext.subscriptionSettings = patchedSubscriptionSettings;
 
             const subscriptionSettings = srrContext.subscriptionSettings;
+            const quotas = new QuotaTemplates(this.trafficDb, user.response);
+            await quotas.prepare([
+                ...Object.values(subscriptionSettings.customResponseHeaders ?? {}),
+                subscriptionSettings.hwidSettings.maxDevicesAnnounce,
+            ]);
 
             if (srrContext.respondWithRemarks) {
                 const { subscription, contentType } =
                     await this.renderTemplatesService.generateSubscription({
+                        quotas,
                         srrContext,
                         user: user.response,
                         hosts: [],
@@ -167,7 +174,11 @@ export class SubscriptionService {
                     });
 
                 return new SubscriptionWithConfigResponse({
-                    headers: this.getUserProfileHeadersInfo(user.response, subscriptionSettings),
+                    headers: this.getUserProfileHeadersInfo(
+                        user.response,
+                        subscriptionSettings,
+                        quotas,
+                    ),
                     body: subscription,
                     contentType: contentType,
                 });
@@ -195,6 +206,7 @@ export class SubscriptionService {
                         headers: this.getUserProfileHeadersInfo(
                             user.response,
                             subscriptionSettings,
+                            quotas,
                         ),
                         body: '',
                         contentType: 'text/plain',
@@ -213,6 +225,7 @@ export class SubscriptionService {
                             user.response,
                             subscriptionSettings,
                             this.subPublicDomain,
+                            quotas,
                         );
                     }
 
@@ -222,6 +235,7 @@ export class SubscriptionService {
                     ) {
                         const { subscription, contentType } =
                             await this.renderTemplatesService.generateSubscription({
+                                quotas,
                                 srrContext,
                                 user: user.response,
                                 hosts: [],
@@ -282,7 +296,11 @@ export class SubscriptionService {
                 matchedResponseType: srrContext.matchedResponseType,
             });
 
-            const changes = await subscriptionChanges(this.trafficDb, user.response);
+            const changes = await this.getTrafficChanges(
+                user.response,
+                subscriptionSettings,
+                quotas,
+            );
             srrContext.excludeHostsByTags = new Set([
                 ...(srrContext.excludeHostsByTags ?? []),
                 ...changes.hide,
@@ -293,6 +311,7 @@ export class SubscriptionService {
                     announce: 'base64:' + Buffer.from(changes.message).toString('base64'),
                 };
             const subscription = await this.renderTemplatesService.generateSubscription({
+                quotas,
                 srrContext,
                 user: user.response,
                 hosts: subscriptionSettings.randomizeHosts
@@ -305,6 +324,7 @@ export class SubscriptionService {
                 headers: this.getUserProfileHeadersInfo(
                     user.response,
                     subscriptionSettings,
+                    quotas,
                     hwidCheckup !== null && !hwidCheckup.limitBypassed,
                 ),
                 body: subscription.subscription,
@@ -356,7 +376,12 @@ export class SubscriptionService {
 
             let hwidCheckup: null | IHwidCheckupResult = null;
 
-            const headers = this.getUserProfileHeadersInfo(user, patchedSettingEntity);
+            const quotas = new QuotaTemplates(this.trafficDb, user);
+            await quotas.prepare([
+                ...Object.values(patchedSettingEntity.customResponseHeaders ?? {}),
+                patchedSettingEntity.hwidSettings.maxDevicesAnnounce,
+            ]);
+            const headers = this.getUserProfileHeadersInfo(user, patchedSettingEntity, quotas);
 
             if (patchedSettingEntity.hwidSettings.enabled) {
                 const hwidCheckupResult = await this.checkHwidDeviceLimit(
@@ -380,7 +405,13 @@ export class SubscriptionService {
                 if (!hwidCheckup.subscriptionAllowed) {
                     if (patchedSettingEntity.hwidSettings.maxDevicesAnnounce) {
                         headers.announce = `base64:${Buffer.from(
-                            patchedSettingEntity.hwidSettings.maxDevicesAnnounce,
+                            TemplateEngine.formatWithUser(
+                                patchedSettingEntity.hwidSettings.maxDevicesAnnounce,
+                                user,
+                                patchedSettingEntity,
+                                this.subPublicDomain,
+                                quotas,
+                            ),
                         ).toString('base64')}`;
                     }
 
@@ -409,13 +440,14 @@ export class SubscriptionService {
                     return fail(ERRORS.GET_ALL_HOSTS_ERROR);
                 }
 
-                const changes = await subscriptionChanges(this.trafficDb, user);
+                const changes = await this.getTrafficChanges(user, patchedSettingEntity, quotas);
                 if (changes.message)
                     headers.announce = 'base64:' + Buffer.from(changes.message).toString('base64');
                 const visible = hosts.response.filter(
                     (host) => !host.tags.some((tag) => changes.hide.has(tag)),
                 );
                 subscription = await this.renderTemplatesService.generateRawSubscription({
+                    quotas,
                     subscriptionSettings: patchedSettingEntity,
                     user,
                     hosts: patchedSettingEntity.randomizeHosts ? _.shuffle(visible) : visible,
@@ -426,6 +458,7 @@ export class SubscriptionService {
                 (hwidCheckup.maxDeviceReached || hwidCheckup.hwidNotSupported)
             ) {
                 subscription = await this.renderTemplatesService.generateRawSubscription({
+                    quotas,
                     subscriptionSettings: patchedSettingEntity,
                     user,
                     hosts: [],
@@ -546,6 +579,7 @@ export class SubscriptionService {
                         ? undefined
                         : (await subscriptionChanges(this.trafficDb, userEntity)).hide,
                     user: userEntity,
+                    quotas: new QuotaTemplates(this.trafficDb, userEntity),
                     hostsOverrides,
                 });
 
@@ -638,9 +672,28 @@ export class SubscriptionService {
         }
     }
 
+    private async getTrafficChanges(
+        user: UserEntity,
+        settings: SubscriptionSettingsEntity,
+        quotas: QuotaTemplates,
+    ) {
+        const { hide, message } = await subscriptionChanges(this.trafficDb, user);
+        if (!message.includes('{{')) return { hide, message: message.slice(0, 512) };
+        await quotas.prepare([message]);
+        const rendered = TemplateEngine.formatWithUser(
+            message,
+            user,
+            settings,
+            this.subPublicDomain,
+            quotas,
+        );
+        return { hide, message: rendered.slice(0, 512) };
+    }
+
     private getUserProfileHeadersInfo(
         user: UserEntity,
         settings: SubscriptionSettingsEntity,
+        quotas: QuotaTemplates,
         hwidLimit: boolean = false,
     ): ISubscriptionHeaders {
         const headers: ISubscriptionHeaders = {
@@ -664,6 +717,7 @@ export class SubscriptionService {
                 user,
                 settings,
                 this.subPublicDomain,
+                quotas,
             );
 
             for (const [key, value] of Object.entries(settings.customResponseHeaders)) {
@@ -1051,12 +1105,14 @@ export class SubscriptionService {
             const disabledHosts = allHosts.filter((h) => h.isDisabled && !h.isHidden);
             const hiddenHosts = allHosts.filter((h) => h.isHidden && !h.isDisabled);
 
+            const quotas = new QuotaTemplates(this.trafficDb, userEntity);
             const formatOrSkip = async (hosts: typeof allHosts, allowEmpty: boolean = false) => {
                 if (hosts.length === 0 && !allowEmpty) return [];
                 return this.resolveProxyConfigService.resolveProxyConfig({
                     subscriptionSettings: settings,
                     hosts,
                     user: userEntity,
+                    quotas,
                     hostsOverrides,
                 });
             };
