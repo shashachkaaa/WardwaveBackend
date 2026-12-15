@@ -1,4 +1,4 @@
-FROM node:24.22-trixie-slim AS frontend-build
+FROM --platform=$BUILDPLATFORM node:24.22-trixie-slim AS frontend-build
 WORKDIR /opt/frontend-src
 ARG FRONTEND_REF=main
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/* \
@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
     && npm ci --no-audit --no-fund \
     && npm run start:build
 
-FROM alpine:3.19 AS frontend
+FROM --platform=$BUILDPLATFORM alpine:3.19 AS frontend
 WORKDIR /opt/frontend
 COPY --from=frontend-build /opt/frontend-src/dist /opt/frontend/frontend_temp/dist
 ARG SINGBOX_SCHEMA_URL=https://github.com/BlackDuty/sing-box-schema/releases/download/v1.13.13/schema.json
